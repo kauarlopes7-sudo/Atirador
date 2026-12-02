@@ -1,0 +1,1125 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Operação Sobrevivência</title>
+  <style>
+    /* ==========================================================================
+       ESTILOS GERAIS E RESET
+       ========================================================================== */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #0b0f0c;
+      color: #e6efe8;
+      font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    /* Canvas ocupa 100% da janela em qualquer resolução */
+    #gameCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      cursor: crosshair;
+    }
+
+    #gameCanvas.playing {
+      cursor: none; /* Mira tática personalizada desenhada no Canvas */
+    }
+
+    /* ==========================================================================
+       INTERFACE TÁTICA (HUD)
+       ========================================================================== */
+    .hud {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      padding: 16px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      pointer-events: none; /* Permite clicar/atirar através da HUD */
+      z-index: 10;
+    }
+
+    .hud-card {
+      background: rgba(14, 20, 16, 0.78);
+      border: 1px solid rgba(114, 153, 110, 0.32);
+      border-left: 3px solid #76b852;
+      border-radius: 6px;
+      padding: 10px 14px;
+      min-width: 170px;
+      backdrop-filter: blur(6px);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    }
+
+    .hud-card.score-card {
+      border-left-color: #e0a938;
+      text-align: center;
+      min-width: 150px;
+    }
+
+    .hud-card.ammo-card {
+      border-left-color: #5ea3d0;
+      text-align: right;
+      min-width: 170px;
+    }
+
+    .hud-label {
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: #93a895;
+      margin-bottom: 4px;
+    }
+
+    .hud-value {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: 0.5px;
+      color: #f0f6f1;
+    }
+
+    /* Barra de vida */
+    .health-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 10px;
+      margin-bottom: 6px;
+    }
+
+    .health-bar-track {
+      width: 100%;
+      height: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      border-radius: 4px;
+      overflow: hidden;
+    }
+
+    .health-bar-fill {
+      width: 100%;
+      height: 100%;
+      background: linear-gradient(90deg, #4ea846, #82d15e);
+      border-radius: 4px;
+      transition: width 0.15s ease-out, background 0.2s ease;
+    }
+
+    .health-bar-fill.medium {
+      background: linear-gradient(90deg, #d9822b, #f2b84b);
+    }
+
+    .health-bar-fill.low {
+      background: linear-gradient(90deg, #b82929, #ef4444);
+    }
+
+    /* Status de recarga de munição */
+    .ammo-status {
+      font-size: 11px;
+      font-weight: 600;
+      letter-spacing: 0.8px;
+      color: #84b9dc;
+      margin-top: 2px;
+      min-height: 14px;
+    }
+
+    .ammo-status.reloading {
+      color: #f2b84b;
+    }
+
+    /* Dica discreta de controles na parte inferior */
+    .controls-hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(12, 17, 14, 0.7);
+      border: 1px solid rgba(114, 153, 110, 0.22);
+      border-radius: 999px;
+      padding: 6px 16px;
+      font-size: 12px;
+      color: #9cb09e;
+      letter-spacing: 0.4px;
+      white-space: nowrap;
+      pointer-events: none;
+      z-index: 10;
+    }
+
+    .controls-hint kbd {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 4px;
+      padding: 1px 5px;
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 11px;
+      color: #e6efe8;
+    }
+
+    /* ==========================================================================
+       TELA DE GAME OVER
+       ========================================================================== */
+    .game-over-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 9, 7, 0.82);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      z-index: 20;
+    }
+
+    .game-over-overlay.visible {
+      display: flex;
+    }
+
+    .game-over-panel {
+      width: 100%;
+      max-width: 400px;
+      background: linear-gradient(180deg, rgba(22, 29, 24, 0.96), rgba(13, 18, 15, 0.98));
+      border: 1px solid rgba(214, 69, 69, 0.45);
+      border-top: 4px solid #d64545;
+      border-radius: 10px;
+      padding: 32px 28px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.7);
+    }
+
+    .game-over-tag {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      color: #ef6b6b;
+      background: rgba(214, 69, 69, 0.14);
+      border: 1px solid rgba(214, 69, 69, 0.3);
+      padding: 4px 10px;
+      border-radius: 4px;
+      margin-bottom: 12px;
+    }
+
+    .game-over-title {
+      font-size: 32px;
+      font-weight: 800;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      color: #f4f7f4;
+      margin-bottom: 8px;
+    }
+
+    .game-over-subtitle {
+      font-size: 14px;
+      color: #9bb09e;
+      margin-bottom: 24px;
+    }
+
+    .final-score-box {
+      background: rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 24px;
+    }
+
+    .final-score-label {
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: #93a895;
+      margin-bottom: 4px;
+    }
+
+    .final-score-value {
+      font-family: 'Consolas', 'Courier New', monospace;
+      font-size: 34px;
+      font-weight: 800;
+      color: #f2b84b;
+    }
+
+    .restart-btn {
+      width: 100%;
+      padding: 14px 20px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      color: #0d140e;
+      background: linear-gradient(180deg, #86cf62, #5ca83b);
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: transform 0.1s ease, filter 0.15s ease;
+    }
+
+    .restart-btn:hover {
+      filter: brightness(1.08);
+      transform: translateY(-1px);
+    }
+
+    .restart-btn:active {
+      transform: translateY(1px);
+    }
+
+    /* Ajustes para janelas menores / telas estreitas */
+    @media (max-width: 640px) {
+      .hud {
+        padding: 10px 12px;
+        gap: 8px;
+      }
+
+      .hud-card {
+        min-width: 0;
+        flex: 1;
+        padding: 8px 10px;
+      }
+
+      .hud-value {
+        font-size: 17px;
+      }
+
+      .controls-hint {
+        font-size: 11px;
+        padding: 5px 12px;
+        max-width: calc(100vw - 24px);
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Área principal de renderização do jogo -->
+  <canvas id="gameCanvas" class="playing"></canvas>
+
+  <!-- Interface Tática (HUD) -->
+  <header class="hud" aria-label="Status da missão">
+    <div class="hud-card">
+      <div class="health-row">
+        <span class="hud-label">Vida</span>
+        <span id="healthValue" class="hud-value">100</span>
+      </div>
+      <div class="health-bar-track">
+        <div id="healthBar" class="health-bar-fill"></div>
+      </div>
+    </div>
+
+    <div class="hud-card score-card">
+      <div class="hud-label">Pontuação</div>
+      <div id="scoreValue" class="hud-value">0</div>
+    </div>
+
+    <div class="hud-card ammo-card">
+      <div class="hud-label">Munição</div>
+      <div id="ammoValue" class="hud-value">30 / 30</div>
+      <div id="ammoStatus" class="ammo-status">PRONTO</div>
+    </div>
+  </header>
+
+  <!-- Dica de controles -->
+  <div class="controls-hint">
+    <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Mover &nbsp;•&nbsp;
+    Mouse: Mirar &nbsp;•&nbsp;
+    Clique Esq.: Atirar &nbsp;•&nbsp;
+    <kbd>R</kbd> Recarregar
+  </div>
+
+  <!-- Tela de Game Over -->
+  <section id="gameOverOverlay" class="game-over-overlay" aria-live="assertive">
+    <div class="game-over-panel">
+      <span class="game-over-tag">Missão Encerrada</span>
+      <h1 class="game-over-title">Game Over</h1>
+      <p class="game-over-subtitle">Sua posição foi dominada pelos inimigos.</p>
+
+      <div class="final-score-box">
+        <div class="final-score-label">Pontuação Final</div>
+        <div id="finalScoreValue" class="final-score-value">0</div>
+      </div>
+
+      <button id="restartButton" class="restart-btn" type="button">
+        Reiniciar Missão
+      </button>
+    </div>
+  </section>
+
+  <script>
+    (() => {
+      'use strict';
+
+      // =======================================================================
+      // ELEMENTOS DO DOM E CONFIGURAÇÃO DO CANVAS
+      // =======================================================================
+      const canvas = document.getElementById('gameCanvas');
+      const ctx = canvas.getContext('2d');
+
+      const healthValueEl = document.getElementById('healthValue');
+      const healthBarEl = document.getElementById('healthBar');
+      const scoreValueEl = document.getElementById('scoreValue');
+      const ammoValueEl = document.getElementById('ammoValue');
+      const ammoStatusEl = document.getElementById('ammoStatus');
+      const gameOverOverlay = document.getElementById('gameOverOverlay');
+      const finalScoreValueEl = document.getElementById('finalScoreValue');
+      const restartButton = document.getElementById('restartButton');
+
+      // Dimensões lógicas da tela (independentes de devicePixelRatio)
+      let viewWidth = window.innerWidth;
+      let viewHeight = window.innerHeight;
+
+      /**
+       * Ajusta o tamanho do Canvas para preencher a janela com nitidez (HiDPI).
+       */
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        viewWidth = window.innerWidth;
+        viewHeight = window.innerHeight;
+
+        canvas.width = Math.floor(viewWidth * dpr);
+        canvas.height = Math.floor(viewHeight * dpr);
+        canvas.style.width = viewWidth + 'px';
+        canvas.style.height = viewHeight + 'px';
+
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Garante que o jogador permaneça dentro da tela ao redimensionar a janela
+        if (gameState && gameState.player) {
+          clampPlayerToBounds(gameState.player);
+        }
+      }
+
+      // =======================================================================
+      // CONSTANTES DE BALANCEAMENTO DO JOGO
+      // =======================================================================
+      const CONFIG = {
+        playerMaxHealth: 100,
+        playerRadius: 18,
+        playerSpeed: 245,         // pixels por segundo
+        playerHitInvuln: 0.55,    // segundos de invulnerabilidade após sofrer dano
+        damagePerHit: 20,         // dano ao encostar em um inimigo
+
+        magazineSize: 30,
+        reloadDuration: 1.15,     // segundos para recarregar
+        fireInterval: 0.13,       // cadência de tiro (segundos entre disparos)
+        bulletSpeed: 760,
+        bulletRadius: 3.5,
+
+        enemyRadius: 17,
+        enemyBaseSpeed: 98,
+        enemySpeedVariance: 36,
+        initialSpawnInterval: 1.35,
+        minSpawnInterval: 0.42,
+        pointsPerKill: 10
+      };
+
+      // =======================================================================
+      // ENTRADA DE TECLADO E MOUSE
+      // =======================================================================
+      const keys = {
+        w: false,
+        a: false,
+        s: false,
+        d: false
+      };
+
+      const mouse = {
+        x: viewWidth / 2,
+        y: viewHeight / 2,
+        isDown: false
+      };
+
+      window.addEventListener('keydown', (e) => {
+        const key = e.key.toLowerCase();
+        if (key in keys) {
+          keys[key] = true;
+        }
+        if (key === 'r' && !gameState.isGameOver) {
+          startReload();
+        }
+      });
+
+      window.addEventListener('keyup', (e) => {
+        const key = e.key.toLowerCase();
+        if (key in keys) {
+          keys[key] = false;
+        }
+      });
+
+      // Evita teclas presas se o usuário trocar de aba ou janela
+      window.addEventListener('blur', () => {
+        keys.w = keys.a = keys.s = keys.d = false;
+        mouse.isDown = false;
+      });
+
+      canvas.addEventListener('mousemove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        mouse.x = e.clientX - rect.left;
+        mouse.y = e.clientY - rect.top;
+      });
+
+      canvas.addEventListener('mousedown', (e) => {
+        if (e.button === 0) {
+          mouse.isDown = true;
+          if (!gameState.isGameOver) {
+            tryShoot();
+          }
+        }
+      });
+
+      window.addEventListener('mouseup', (e) => {
+        if (e.button === 0) {
+          mouse.isDown = false;
+        }
+      });
+
+      canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+      window.addEventListener('resize', resizeCanvas);
+      restartButton.addEventListener('click', resetGame);
+
+      // =======================================================================
+      // ESTADO DO JOGO
+      // =======================================================================
+      let gameState = null;
+      let lastTimestamp = 0;
+
+      /**
+       * Cria ou reinicia todo o estado da partida.
+       */
+      function createInitialState() {
+        return {
+          isGameOver: false,
+          score: 0,
+          elapsedTime: 0,
+          spawnTimer: 0.6,
+          damageFlash: 0,
+          player: {
+            x: viewWidth / 2,
+            y: viewHeight / 2,
+            radius: CONFIG.playerRadius,
+            angle: 0,
+            health: CONFIG.playerMaxHealth,
+            invulnTimer: 0,
+            ammo: CONFIG.magazineSize,
+            isReloading: false,
+            reloadTimer: 0,
+            fireCooldown: 0,
+            muzzleFlashTimer: 0,
+            walkCycle: 0
+          },
+          bullets: [],
+          enemies: [],
+          particles: []
+        };
+      }
+
+      function resetGame() {
+        gameState = createInitialState();
+        gameOverOverlay.classList.remove('visible');
+        canvas.classList.add('playing');
+        updateHUD();
+      }
+
+      // =======================================================================
+      // LÓGICA DE COMBATE, MUNIÇÃO E INIMIGOS
+      // =======================================================================
+      function clampPlayerToBounds(player) {
+        const margin = player.radius + 8;
+        player.x = Math.max(margin, Math.min(viewWidth - margin, player.x));
+        player.y = Math.max(margin, Math.min(viewHeight - margin, player.y));
+      }
+
+      function startReload() {
+        const { player } = gameState;
+        if (player.isReloading || player.ammo === CONFIG.magazineSize) return;
+        player.isReloading = true;
+        player.reloadTimer = CONFIG.reloadDuration;
+        updateHUD();
+      }
+
+      function tryShoot() {
+        const { player } = gameState;
+        if (gameState.isGameOver || player.isReloading || player.fireCooldown > 0) {
+          return;
+        }
+
+        if (player.ammo <= 0) {
+          startReload();
+          return;
+        }
+
+        // Posição da ponta do cano da arma para o tiro sair alinhado com o soldado
+        const barrelLength = 26;
+        const barrelOffsetSide = 6;
+        const cos = Math.cos(player.angle);
+        const sin = Math.sin(player.angle);
+
+        const spawnX = player.x + cos * barrelLength - sin * barrelOffsetSide;
+        const spawnY = player.y + sin * barrelLength + cos * barrelOffsetSide;
+
+        gameState.bullets.push({
+          x: spawnX,
+          y: spawnY,
+          prevX: spawnX,
+          prevY: spawnY,
+          vx: cos * CONFIG.bulletSpeed,
+          vy: sin * CONFIG.bulletSpeed,
+          radius: CONFIG.bulletRadius
+        });
+
+        player.ammo -= 1;
+        player.fireCooldown = CONFIG.fireInterval;
+        player.muzzleFlashTimer = 0.055;
+
+        // Pequenas faíscas na boca do cano
+        spawnParticles(spawnX, spawnY, '#ffd166', 4, 140, 0.14);
+
+        if (player.ammo === 0) {
+          startReload();
+        } else {
+          updateHUD();
+        }
+      }
+
+      /**
+       * Gera um soldado inimigo fora de uma das 4 bordas visíveis da tela.
+       */
+      function spawnEnemy() {
+        const offset = 36;
+        const side = Math.floor(Math.random() * 4);
+        let x = 0;
+        let y = 0;
+
+        if (side === 0) {
+          // Topo
+          x = Math.random() * viewWidth;
+          y = -offset;
+        } else if (side === 1) {
+          // Direita
+          x = viewWidth + offset;
+          y = Math.random() * viewHeight;
+        } else if (side === 2) {
+          // Base
+          x = Math.random() * viewWidth;
+          y = viewHeight + offset;
+        } else {
+          // Esquerda
+          x = -offset;
+          y = Math.random() * viewHeight;
+        }
+
+        // Dificuldade aumenta gradualmente com o tempo sobrevivido
+        const speedBonus = Math.min(55, gameState.elapsedTime * 0.9);
+        const speed = CONFIG.enemyBaseSpeed + Math.random() * CONFIG.enemySpeedVariance + speedBonus;
+
+        gameState.enemies.push({
+          x,
+          y,
+          radius: CONFIG.enemyRadius,
+          speed,
+          angle: 0,
+          walkCycle: Math.random() * Math.PI * 2
+        });
+      }
+
+      function spawnParticles(x, y, color, count, maxSpeed, maxLife) {
+        for (let i = 0; i < count; i++) {
+          const angle = Math.random() * Math.PI * 2;
+          const speed = 30 + Math.random() * maxSpeed;
+          const life = maxLife * (0.55 + Math.random() * 0.45);
+          gameState.particles.push({
+            x,
+            y,
+            vx: Math.cos(angle) * speed,
+            vy: Math.sin(angle) * speed,
+            radius: 1.8 + Math.random() * 2.5,
+            color,
+            life,
+            maxLife: life
+          });
+        }
+      }
+
+      function triggerGameOver() {
+        gameState.isGameOver = true;
+        mouse.isDown = false;
+        canvas.classList.remove('playing');
+        finalScoreValueEl.textContent = gameState.score;
+        gameOverOverlay.classList.add('visible');
+      }
+
+      // =======================================================================
+      // ATUALIZAÇÃO DO ESTADO (UPDATE)
+      // =======================================================================
+      function update(dt) {
+        if (gameState.isGameOver) return;
+
+        const { player } = gameState;
+        gameState.elapsedTime += dt;
+
+        // Atualiza temporizadores do jogador
+        if (player.fireCooldown > 0) player.fireCooldown = Math.max(0, player.fireCooldown - dt);
+        if (player.muzzleFlashTimer > 0) player.muzzleFlashTimer = Math.max(0, player.muzzleFlashTimer - dt);
+        if (player.invulnTimer > 0) player.invulnTimer = Math.max(0, player.invulnTimer - dt);
+        if (gameState.damageFlash > 0) gameState.damageFlash = Math.max(0, gameState.damageFlash - dt * 2.5);
+
+        // Recarga de munição
+        if (player.isReloading) {
+          player.reloadTimer -= dt;
+          if (player.reloadTimer <= 0) {
+            player.isReloading = false;
+            player.ammo = CONFIG.magazineSize;
+            updateHUD();
+          }
+        }
+
+        // Movimento WASD com normalização diagonal
+        let moveX = (keys.d ? 1 : 0) - (keys.a ? 1 : 0);
+        let moveY = (keys.s ? 1 : 0) - (keys.w ? 1 : 0);
+
+        if (moveX !== 0 || moveY !== 0) {
+          const length = Math.hypot(moveX, moveY);
+          moveX /= length;
+          moveY /= length;
+
+          player.x += moveX * CONFIG.playerSpeed * dt;
+          player.y += moveY * CONFIG.playerSpeed * dt;
+          player.walkCycle += dt * 11;
+          clampPlayerToBounds(player);
+        }
+
+        // Mira na direção do mouse
+        player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+
+        // Disparo contínuo enquanto o botão esquerdo estiver pressionado
+        if (mouse.isDown) {
+          tryShoot();
+        }
+
+        // Surgimento progressivo de inimigos
+        gameState.spawnTimer -= dt;
+        if (gameState.spawnTimer <= 0) {
+          spawnEnemy();
+          const currentInterval = Math.max(
+            CONFIG.minSpawnInterval,
+            CONFIG.initialSpawnInterval - gameState.elapsedTime * 0.012
+          );
+          gameState.spawnTimer = currentInterval;
+        }
+
+        // Atualiza projéteis e remove os que saírem da tela
+        for (let i = gameState.bullets.length - 1; i >= 0; i--) {
+          const b = gameState.bullets[i];
+          b.prevX = b.x;
+          b.prevY = b.y;
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+
+          if (
+            b.x < -40 ||
+            b.x > viewWidth + 40 ||
+            b.y < -40 ||
+            b.y > viewHeight + 40
+          ) {
+            gameState.bullets.splice(i, 1);
+          }
+        }
+
+        // Atualiza inimigos (perseguição + separação leve entre eles)
+        for (let i = 0; i < gameState.enemies.length; i++) {
+          const enemy = gameState.enemies[i];
+          const dx = player.x - enemy.x;
+          const dy = player.y - enemy.y;
+          const dist = Math.hypot(dx, dy) || 1;
+
+          enemy.angle = Math.atan2(dy, dx);
+          enemy.x += (dx / dist) * enemy.speed * dt;
+          enemy.y += (dy / dist) * enemy.speed * dt;
+          enemy.walkCycle += dt * 8;
+
+          // Evita que inimigos fiquem totalmente sobrepostos
+          for (let j = i + 1; j < gameState.enemies.length; j++) {
+            const other = gameState.enemies[j];
+            const ox = enemy.x - other.x;
+            const oy = enemy.y - other.y;
+            const oDist = Math.hypot(ox, oy);
+            const minSep = enemy.radius + other.radius;
+            if (oDist > 0 && oDist < minSep) {
+              const push = (minSep - oDist) * 0.5;
+              const nx = ox / oDist;
+              const ny = oy / oDist;
+              enemy.x += nx * push;
+              enemy.y += ny * push;
+              other.x -= nx * push;
+              other.y -= ny * push;
+            }
+          }
+        }
+
+        // Colisão: Tiros x Inimigos
+        for (let i = gameState.bullets.length - 1; i >= 0; i--) {
+          const b = gameState.bullets[i];
+          let bulletHit = false;
+
+          for (let j = gameState.enemies.length - 1; j >= 0; j--) {
+            const enemy = gameState.enemies[j];
+            const hitDist = b.radius + enemy.radius;
+            const dist = Math.hypot(b.x - enemy.x, b.y - enemy.y);
+
+            if (dist <= hitDist) {
+              // Inimigo eliminado: desaparece com efeito simples
+              spawnParticles(enemy.x, enemy.y, '#e05252', 10, 170, 0.28);
+              spawnParticles(enemy.x, enemy.y, '#f2b84b', 5, 110, 0.2);
+
+              gameState.enemies.splice(j, 1);
+              gameState.score += CONFIG.pointsPerKill;
+              bulletHit = true;
+              updateHUD();
+              break;
+            }
+          }
+
+          if (bulletHit) {
+            gameState.bullets.splice(i, 1);
+          }
+        }
+
+        // Colisão: Inimigos x Jogador
+        if (player.invulnTimer <= 0) {
+          for (let i = 0; i < gameState.enemies.length; i++) {
+            const enemy = gameState.enemies[i];
+            const dist = Math.hypot(player.x - enemy.x, player.y - enemy.y);
+
+            if (dist <= player.radius + enemy.radius - 3) {
+              player.health = Math.max(0, player.health - CONFIG.damagePerHit);
+              player.invulnTimer = CONFIG.playerHitInvuln;
+              gameState.damageFlash = 1;
+              spawnParticles(player.x, player.y, '#ef4444', 8, 130, 0.25);
+              updateHUD();
+
+              if (player.health <= 0) {
+                triggerGameOver();
+              }
+              break;
+            }
+          }
+        }
+
+        // Atualiza partículas de impacto
+        for (let i = gameState.particles.length - 1; i >= 0; i--) {
+          const p = gameState.particles[i];
+          p.x += p.vx * dt;
+          p.y += p.vy * dt;
+          p.vx *= 0.92;
+          p.vy *= 0.92;
+          p.life -= dt;
+
+          if (p.life <= 0) {
+            gameState.particles.splice(i, 1);
+          }
+        }
+      }
+
+      // =======================================================================
+      // ATUALIZAÇÃO DA HUD
+      // =======================================================================
+      function updateHUD() {
+        const { player } = gameState;
+        const hp = player.health;
+
+        healthValueEl.textContent = hp;
+        healthBarEl.style.width = hp + '%';
+        healthBarEl.classList.remove('medium', 'low');
+        if (hp <= 30) {
+          healthBarEl.classList.add('low');
+        } else if (hp <= 60) {
+          healthBarEl.classList.add('medium');
+        }
+
+        scoreValueEl.textContent = gameState.score;
+        ammoValueEl.textContent = `${player.ammo} / ${CONFIG.magazineSize}`;
+
+        if (player.isReloading) {
+          ammoStatusEl.textContent = 'RECARREGANDO...';
+          ammoStatusEl.classList.add('reloading');
+        } else {
+          ammoStatusEl.textContent = player.ammo <= 5 ? 'MUNIÇÃO BAIXA (R)' : 'PRONTO';
+          ammoStatusEl.classList.remove('reloading');
+        }
+      }
+
+      // =======================================================================
+      // RENDERIZAÇÃO NO CANVAS
+      // =======================================================================
+      function drawBackground() {
+        // Base militar escura
+        ctx.fillStyle = '#0e1410';
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+        // Grade tática sutil
+        const gridSize = 64;
+        ctx.strokeStyle = 'rgba(110, 145, 105, 0.08)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+
+        for (let x = 0; x <= viewWidth; x += gridSize) {
+          ctx.moveTo(x, 0);
+          ctx.lineTo(x, viewHeight);
+        }
+        for (let y = 0; y <= viewHeight; y += gridSize) {
+          ctx.moveTo(0, y);
+          ctx.lineTo(viewWidth, y);
+        }
+        ctx.stroke();
+
+        // Marcadores cruzados nos cruzamentos principais
+        ctx.strokeStyle = 'rgba(130, 175, 120, 0.14)';
+        ctx.beginPath();
+        for (let x = gridSize; x < viewWidth; x += gridSize * 2) {
+          for (let y = gridSize; y < viewHeight; y += gridSize * 2) {
+            ctx.moveTo(x - 4, y);
+            ctx.lineTo(x + 4, y);
+            ctx.moveTo(x, y - 4);
+            ctx.lineTo(x, y + 4);
+          }
+        }
+        ctx.stroke();
+
+        // Vinheta sutil nas bordas para clima militar
+        const vignette = ctx.createRadialGradient(
+          viewWidth / 2,
+          viewHeight / 2,
+          Math.min(viewWidth, viewHeight) * 0.28,
+          viewWidth / 2,
+          viewHeight / 2,
+          Math.max(viewWidth, viewHeight) * 0.78
+        );
+        vignette.addColorStop(0, 'rgba(0, 0, 0, 0)');
+        vignette.addColorStop(1, 'rgba(0, 0, 0, 0.55)');
+        ctx.fillStyle = vignette;
+        ctx.fillRect(0, 0, viewWidth, viewHeight);
+      }
+
+      /**
+       * Desenha um soldado visto de cima (usado tanto para jogador quanto inimigos).
+       */
+      function drawSoldier(entity, palette, showMuzzleFlash) {
+        const stride = Math.sin(entity.walkCycle) * 2.2;
+
+        ctx.save();
+        ctx.translate(entity.x, entity.y);
+        ctx.rotate(entity.angle);
+
+        // Sombra no chão
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(-2, 3, 17, 15, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Botas (alternando suavemente com o movimento)
+        ctx.fillStyle = '#181c19';
+        ctx.beginPath();
+        ctx.ellipse(stride, -8, 5, 3.2, 0, 0, Math.PI * 2);
+        ctx.ellipse(-stride, 8, 5, 3.2, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Ombros / Colete tático
+        ctx.fillStyle = palette.vest;
+        ctx.strokeStyle = palette.outline;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(-10, -14, 18, 28, 7);
+        ctx.fill();
+        ctx.stroke();
+
+        // Braços segurando a arma
+        ctx.fillStyle = palette.sleeves;
+        ctx.beginPath();
+        ctx.roundRect(1, -11, 13, 5, 2.5);
+        ctx.roundRect(2, 5, 14, 5, 2.5);
+        ctx.fill();
+
+        // Fuzil / Arma apontada para frente
+        ctx.fillStyle = '#1b201d';
+        ctx.fillRect(6, 3.5, 21, 4.2);
+        ctx.fillStyle = '#39423d';
+        ctx.fillRect(10, 4.2, 10, 2.8);
+
+        // Clarão do disparo na ponta do cano
+        if (showMuzzleFlash) {
+          ctx.fillStyle = 'rgba(255, 224, 115, 0.92)';
+          ctx.beginPath();
+          ctx.moveTo(27, 5.5);
+          ctx.lineTo(39, 1);
+          ctx.lineTo(34, 5.5);
+          ctx.lineTo(39, 10);
+          ctx.closePath();
+          ctx.fill();
+        }
+
+        // Capacete militar
+        ctx.fillStyle = palette.helmet;
+        ctx.strokeStyle = palette.outline;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Detalhe superior do capacete (viseira/faixa tática)
+        ctx.fillStyle = palette.helmetDetail;
+        ctx.beginPath();
+        ctx.arc(3, 0, 4.5, -Math.PI * 0.45, Math.PI * 0.45);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function drawBullets() {
+        for (let i = 0; i < gameState.bullets.length; i++) {
+          const b = gameState.bullets[i];
+
+          // Rastro luminoso do projétil
+          ctx.strokeStyle = 'rgba(255, 190, 70, 0.75)';
+          ctx.lineWidth = 3;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(b.prevX - b.vx * 0.012, b.prevY - b.vy * 0.012);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          // Núcleo brilhante da bala
+          ctx.fillStyle = '#fff3b0';
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawParticles() {
+        for (let i = 0; i < gameState.particles.length; i++) {
+          const p = gameState.particles[i];
+          const alpha = Math.max(0, p.life / p.maxLife);
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = p.color;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      function drawCrosshair() {
+        if (gameState.isGameOver) return;
+
+        const { x, y } = mouse;
+        const gap = 5;
+        const arm = 8;
+
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.strokeStyle = 'rgba(138, 224, 114, 0.9)';
+        ctx.lineWidth = 1.8;
+
+        // Círculo externo da mira
+        ctx.beginPath();
+        ctx.arc(0, 0, 10, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Traços da retícula
+        ctx.beginPath();
+        ctx.moveTo(-gap - arm, 0);
+        ctx.lineTo(-gap, 0);
+        ctx.moveTo(gap, 0);
+        ctx.lineTo(gap + arm, 0);
+        ctx.moveTo(0, -gap - arm);
+        ctx.lineTo(0, -gap);
+        ctx.moveTo(0, gap);
+        ctx.lineTo(0, gap + arm);
+        ctx.stroke();
+
+        // Ponto central
+        ctx.fillStyle = '#ffd166';
+        ctx.beginPath();
+        ctx.arc(0, 0, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.restore();
+      }
+
+      function render() {
+        drawBackground();
+        drawParticles();
+        drawBullets();
+
+        // Paleta dos soldados inimigos
+        const enemyPalette = {
+          vest: '#5c2626',
+          sleeves: '#471e1e',
+          helmet: '#8a3232',
+          helmetDetail: '#b34b4b',
+          outline: '#1e0d0d'
+        };
+
+        for (let i = 0; i < gameState.enemies.length; i++) {
+          drawSoldier(gameState.enemies[i], enemyPalette, false);
+        }
+
+        // Paleta do jogador (pisca levemente durante invulnerabilidade após dano)
+        const { player } = gameState;
+        const blinkOff = player.invulnTimer > 0 && Math.floor(player.invulnTimer * 18) % 2 === 0;
+        if (!blinkOff) {
+          const playerPalette = {
+            vest: '#3c5438',
+            sleeves: '#2f422b',
+            helmet: '#5a7d4e',
+            helmetDetail: '#7da66d',
+            outline: '#141d12'
+          };
+          drawSoldier(player, playerPalette, player.muzzleFlashTimer > 0);
+        }
+
+        // Flash vermelho nas bordas quando o jogador recebe dano
+        if (gameState.damageFlash > 0) {
+          ctx.fillStyle = `rgba(210, 35, 35, ${gameState.damageFlash * 0.25})`;
+          ctx.fillRect(0, 0, viewWidth, viewHeight);
+        }
+
+        drawCrosshair();
+      }
+
+      // =======================================================================
+      // LOOP PRINCIPAL DO JOGO
+      // =======================================================================
+      function gameLoop(timestamp) {
+        if (!lastTimestamp) lastTimestamp = timestamp;
+        const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+        lastTimestamp = timestamp;
+
+        update(dt);
+        render();
+
+        requestAnimationFrame(gameLoop);
+      }
+
+      // Inicialização imediata ao abrir o arquivo
+      resizeCanvas();
+      resetGame();
+      requestAnimationFrame(gameLoop);
+    })();
+  </script>
+</body>
+</html>
